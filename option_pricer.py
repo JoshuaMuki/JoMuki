@@ -68,7 +68,10 @@ def bs_delta(
 
 
 def atm_strike(spot: float, step: float = 50.0) -> float:
-    """Round spot to nearest 50 (Nifty option strike interval)."""
+    """Round spot to nearest strike interval.
+
+    Default step=50 for Nifty. Use step=100 for Sensex, step=100 for BankNifty.
+    """
     return round(spot / step) * step
 
 
@@ -78,25 +81,26 @@ def time_to_expiry_years(now, expiry) -> float:
     return max(seconds, 0) / (365 * 24 * 3600)
 
 
-def next_weekly_expiry(now):
-    """Next Thursday 15:30 IST.
+def next_weekly_expiry(now, weekday_int: int = 3):
+    """Next weekly expiry at 15:30 IST.
 
-    NSE weekly Nifty expiry is Thursday. If today is Thursday before 15:30,
-    expiry is today. If after 15:30 Thursday, expiry is next Thursday.
+    NSE Nifty weekly expiry: Thursday (weekday_int=3, Mon=0)
+    BSE Sensex weekly expiry: Friday (weekday_int=4)
+
+    If today is the expiry day before 15:30, expiry is today.
+    If after 15:30, expiry rolls to next week.
     """
     import datetime as dt
 
     now_date = now.date() if hasattr(now, "date") else now
-    weekday = now_date.weekday()  # Mon=0, Thu=3
-    days_ahead = (3 - weekday) % 7
+    weekday = now_date.weekday()
+    days_ahead = (weekday_int - weekday) % 7
     expiry_date = now_date + dt.timedelta(days=days_ahead)
     expiry_dt = dt.datetime.combine(expiry_date, dt.time(15, 30))
 
-    # Attach timezone if input had one
     if hasattr(now, "tzinfo") and now.tzinfo is not None:
         expiry_dt = expiry_dt.replace(tzinfo=now.tzinfo)
 
-    # If already past today's 15:30 Thursday, roll to next week
     if expiry_dt <= now:
         expiry_dt += dt.timedelta(days=7)
 

@@ -40,6 +40,36 @@ def atr(df: pd.DataFrame, period: int = 10) -> pd.Series:
     return tr.ewm(alpha=1 / period, adjust=False).mean()
 
 
+def adx(df: pd.DataFrame, period: int = 14) -> pd.Series:
+    """Average Directional Index. Measures trend strength regardless of direction.
+
+    ADX > 25 typically means trending market (good for breakout strategies).
+    ADX < 20 means choppy/ranging market (avoid breakout entries).
+    """
+    high, low, close = df["high"], df["low"], df["close"]
+    up_move = high.diff()
+    down_move = -low.diff()
+
+    plus_dm = up_move.where((up_move > down_move) & (up_move > 0), 0.0)
+    minus_dm = down_move.where((down_move > up_move) & (down_move > 0), 0.0)
+
+    tr = pd.concat(
+        [
+            high - low,
+            (high - close.shift(1)).abs(),
+            (low - close.shift(1)).abs(),
+        ],
+        axis=1,
+    ).max(axis=1)
+
+    atr_val = tr.ewm(alpha=1 / period, adjust=False).mean()
+    plus_di = 100 * plus_dm.ewm(alpha=1 / period, adjust=False).mean() / atr_val.replace(0, np.nan)
+    minus_di = 100 * minus_dm.ewm(alpha=1 / period, adjust=False).mean() / atr_val.replace(0, np.nan)
+
+    dx = 100 * (plus_di - minus_di).abs() / (plus_di + minus_di).replace(0, np.nan)
+    return dx.ewm(alpha=1 / period, adjust=False).mean()
+
+
 def supertrend(df: pd.DataFrame, period: int = 10, multiplier: float = 3.0) -> pd.DataFrame:
     """Supertrend indicator.
 
@@ -143,11 +173,24 @@ def generate_signals(
     rsi_period: int = 14,
     rsi_long: float = 55.0,
     rsi_short: float = 45.0,
+    use_adx_filter: bool = True,
+    adx_period: int = 14,
+    adx_threshold: float = 25.0,
+    use_volume_filter: bool = True,
+    volume_ma_period: int = 20,
+    volume_mult: float = 1.2,
 ) -> pd.DataFrame:
     """Generate entry signals.
 
+    Strict mode (default): requires ALL of:
+      - ORB break
+      - Supertrend agreement
+      - RSI confirmation
+      - ADX > threshold (trending market)
+      - Volume > volume_mult * 20-bar volume MA (genuine breakout, not noise)
+
     Returns df with added columns:
-      - rsi, supertrend, st_dir, or_high, or_low, or_ready
+      - rsi, supertrend, st_dir, adx, vol_ma, or_high, or_low, or_ready
       - signal: +1 (buy CE), -1 (buy PE), 0 (no signal)
     """
     df = compute_opening_range(df, or_candles)
@@ -157,21 +200,40 @@ def generate_signals(
     df["supertrend"] = st["supertrend"]
     df["st_dir"] = st["direction"]
 
-    long_cond = (
+    df["adx"] = adx(df, adx_period) if use_adx_filter else 100.0
+
+    # Auto-disable volume filter if data has no volume (e.g., yfinance indices)
+    has_volume = (df["volume"].sum() > 0)
+    effective_volume_filter = use_volume_filter and has_volume
+
+    df["vol_ma"] = (
+        df["volume"].rolling(volume_ma_period, min_periods=1).mean()
+        if effective_volume_filter else 0.0
+    )
+
+    base_long = (
         df["or_ready"]
         & (df["close"] > df["or_high"])
         & (df["st_dir"] == 1)
         & (df["rsi"] > rsi_long)
     )
-    short_cond = (
+    base_short = (
         df["or_ready"]
         & (df["close"] < df["or_low"])
         & (df["st_dir"] == -1)
         & (df["rsi"] < rsi_short)
     )
 
+    if use_adx_filter:
+        base_long &= df["adx"] > adx_threshold
+        base_short &= df["adx"] > adx_threshold
+
+    if effective_volume_filter:
+        base_long &= df["volume"] > volume_mult * df["vol_ma"]
+        base_short &= df["volume"] > volume_mult * df["vol_ma"]
+
     df["signal"] = 0
-    df.loc[long_cond, "signal"] = 1
-    df.loc[short_cond, "signal"] = -1
+    df.loc[base_long, "signal"] = 1
+    df.loc[base_short, "signal"] = -1
 
     return df

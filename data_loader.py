@@ -14,8 +14,17 @@ import yfinance as yf
 IST = "Asia/Kolkata"
 
 
-def load_from_yfinance(period: str = "60d", interval: str = "5m") -> pd.DataFrame:
-    """Fetch Nifty 50 intraday OHLCV from Yahoo Finance.
+def load_from_yfinance(
+    ticker: str = "^NSEI",
+    period: str = "60d",
+    interval: str = "5m",
+) -> pd.DataFrame:
+    """Fetch intraday OHLCV from Yahoo Finance.
+
+    Tickers:
+      - ^NSEI    : Nifty 50
+      - ^BSESN   : BSE Sensex
+      - ^NSEBANK : Bank Nifty
 
     yfinance limits:
       - 1m interval: last 7 days
@@ -23,7 +32,7 @@ def load_from_yfinance(period: str = "60d", interval: str = "5m") -> pd.DataFram
       - 1d: 50+ years
     """
     df = yf.download(
-        "^NSEI",
+        ticker,
         period=period,
         interval=interval,
         auto_adjust=False,
