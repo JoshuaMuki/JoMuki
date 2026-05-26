@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+trades.csv
+equity_curve.png
+.DS_Store
